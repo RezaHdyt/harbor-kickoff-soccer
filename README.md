@@ -23,8 +23,12 @@ sprinting everywhere leaves tired legs, so the patient passing team wins.
 - **Mouse** — aim passes and shots (dashed line + reticle)
 - **Left click / J** — pass to the best-placed teammate toward your aim;
   when defending, J (or click) lunges into a tackle
-- **Hold Space / right-click** — charge a shot, release to strike. A hard
-  shot rises: the ball grows and its shadow separates as it flies.
+- **L** — through ball: play a teammate sprinting into a forward run (watch
+  the cyan run arrows) into the space ahead of the run
+- **Hold Space / right-click** — charge a shot, release to strike. While
+  charging, sweep the mouse sideways or hold A/D to curl the shot around the
+  keeper (the dotted preview bends live). A hard shot also rises: the ball
+  grows and its shadow separates as it flies.
 - **Q / Tab** — switch the controlled player manually
 - **P** — pause · **R** — restart / rematch · **Enter / click** — kick off
 
@@ -44,11 +48,16 @@ sprinting everywhere leaves tired legs, so the patient passing team wins.
   six-yard boxes, penalty spots and arcs, corner arcs, netted goals with posts.
 - Two 5-player teams (keeper, two defenders, midfielder, forward) with shirt
   numbers, facing indicators, shadows and a highlighted controlled player.
-- AI opponents that press, contain, mark, dribble, pass under pressure and
-  shoot for the corners; AI teammates who find space and make forward runs.
-- Sprint stamina for every player, rewarding built-up attacks over ball-chasing.
-- A crowd strip along the touchline that erupts — jumping, flashing, confetti —
-  when a goal goes in, and groans at a shot off the post.
+- Coordinated AI pressing: the nearest Red presses the carrier, the second
+  contains the forward passing lane, the rest tight-mark or hold zones —
+  and pressing sprints drain AI stamina too, so tired legs press slower.
+  Teammates make forward runs (cyan arrows) and AI carriers play through
+  balls into them or bend curl shots around the keeper, who reads the bend.
+- Sprint stamina for every player, shown as a bar under all ten players,
+  rewarding built-up attacks over ball-chasing.
+- A crowd strip along the touchline with a rolling Mexican wave and waving
+  flags that erupts — leaping, arms up, confetti — when a goal goes in, and
+  groans at a shot off the post.
 - Synthesised WebAudio sound: referee whistle, boot on ball, post ping, keeper
   saves and the goal cheer. No audio files, no libraries, no network requests:
   plain canvas and ES modules that run offline.

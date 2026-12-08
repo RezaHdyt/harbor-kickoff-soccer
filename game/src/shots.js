@@ -41,11 +41,21 @@ function stageKickoffScene(world) {
   state.activeIndex = state.players.indexOf(taker);
   state.aimX = PITCH.cx + 210;
   state.aimY = PITCH.cy - 70;
+  // Slight stamina spread so every player's bar reads clearly in the cover shot.
+  const staminaSpread = [100, 88, 94, 84, 96, 100, 90, 86, 92, 98];
+  state.players.forEach((player, index) => {
+    player.stamina = staminaSpread[index];
+  });
   state.frozen = true;
   return { screen: SCREEN_PLAY };
 }
 
-/** Scene 2: Harbor Blues attacking the Ember box — carrier, support, pressers, aim line up. */
+/**
+ * Scene 2: Harbor Blues attacking the Ember box — the coordinated press on
+ * show (two Reds press the carrier, a third contains goal-side), a Blue
+ * midfielder sprinting into a forward run with its run arrow and through-ball
+ * lane, and a charged curl shot bending toward the top corner.
+ */
 function stageAttackScene(world) {
   world.resetMatch();
   const state = world.state;
@@ -54,24 +64,44 @@ function stageAttackScene(world) {
   state.bannerTimer = 0;
   state.bannerText = '';
   const carrier = world.playerAt(0, 4);
-  placePlayer(carrier, PITCH.right - 205, PITCH.cy + 42, 0.15);
+  placePlayer(carrier, PITCH.right - 355, PITCH.cy + 62, 0.15);
   carrier.stamina = 68;
-  placePlayer(world.playerAt(0, 3), PITCH.right - 300, PITCH.cy - 95, 0.3);
+  // Blue midfielder mid forward-run into the far channel (arrow + lane target).
+  const runner = world.playerAt(0, 3);
+  placePlayer(runner, PITCH.right - 445, PITCH.cy - 105, 0.25);
+  runner.stamina = 82;
+  runner.makingRun = true;
+  runner.runTarget = { x: PITCH.right - 215, y: PITCH.cy - 155 };
   placePlayer(world.playerAt(0, 1), PITCH.cx - 120, PITCH.cy - 150, 0);
+  world.playerAt(0, 1).stamina = 91;
   placePlayer(world.playerAt(0, 2), PITCH.cx - 140, PITCH.cy + 150, 0);
+  world.playerAt(0, 2).stamina = 47;
   placePlayer(world.playerAt(0, 0), PITCH.x + 24, PITCH.cy - 10, 0);
   placePlayer(world.playerAt(1, 0), PITCH.right - 16, PITCH.cy + 26, Math.PI);
-  placePlayer(world.playerAt(1, 1), PITCH.right - 150, PITCH.cy - 78, Math.PI - 0.4);
-  placePlayer(world.playerAt(1, 2), PITCH.right - 168, PITCH.cy + 118, Math.PI + 0.3);
-  placePlayer(world.playerAt(1, 3), PITCH.right - 262, PITCH.cy + 78, Math.PI);
+  // Coordinated press: two Reds close on the carrier from either side...
+  const presserA = world.playerAt(1, 3);
+  placePlayer(presserA, carrier.x + 48, carrier.y - 34, Math.PI + 0.5);
+  presserA.stamina = 58;
+  presserA.pressRole = 'press';
+  const presserB = world.playerAt(1, 2);
+  placePlayer(presserB, carrier.x - 38, carrier.y + 48, -0.7);
+  presserB.stamina = 71;
+  presserB.pressRole = 'press';
+  // ...while the third Red contains goal-side, blocking the lane to goal.
+  const container = world.playerAt(1, 1);
+  placePlayer(container, carrier.x + 118, PITCH.cy - 2, Math.PI - 0.15);
+  container.stamina = 84;
+  container.pressRole = 'contain';
   placePlayer(world.playerAt(1, 4), PITCH.cx + 90, PITCH.cy - 40, Math.PI);
+  world.playerAt(1, 4).stamina = 63;
   placeBall(world, carrier.x + 18, carrier.y + 3, carrier);
   state.ball.lastTouch = 0;
   state.activeIndex = state.players.indexOf(carrier);
   state.aimX = PITCH.right - 6;
-  state.aimY = PITCH.cy - GOAL.mouth / 2 + 22;
+  state.aimY = PITCH.cy - GOAL.mouth / 2 + 20;
   state.charging = true;
-  state.charge = 0.62;
+  state.charge = 0.85;
+  state.curl = -0.9; // bend up and around the keeper into the top corner
   state.stats.shots = [4, 2];
   state.stats.passes = [11, 8];
   state.stats.possession = [21, 16];
@@ -106,6 +136,12 @@ function stageGoalScene(world) {
   ball.shotBy = 0;
   world.spawnGoalConfetti(PITCH.right);
   for (let i = 0; i < 26; i += 1) world.step(STEP, { dx: 0, dy: 0, sprint: false, aimX: PITCH.cx, aimY: PITCH.cy, shootHeld: false }, 0);
+  for (const player of state.players) {
+    player.pressRole = '';
+    player.makingRun = false;
+    player.runTarget = null;
+  }
+  world.spawnGoalConfetti(PITCH.right);
   state.phaseTimer = 2.4;
   world.showBanner('GOAL!', 'Harbor Blues score — 2 : 0', 3);
   state.frozen = true;
@@ -156,8 +192,8 @@ export function autopilotIntent(state) {
   const active = state.players[state.activeIndex];
   const ball = state.ball;
   const goalX = state.attackDir[0] > 0 ? PITCH.right : PITCH.x;
-  const intent = { dx: 0, dy: 0, sprint: false, aimX: goalX, aimY: PITCH.cy, shootHeld: false };
-  const actions = { pass: false, shoot: false, tackle: false };
+  const intent = { dx: 0, dy: 0, sprint: false, aimX: goalX, aimY: PITCH.cy, shootHeld: false, curlDelta: 0, curlKey: 0 };
+  const actions = { pass: false, shoot: false, tackle: false, through: false };
   if (!active || state.phase !== PHASE_PLAY) return { intent, actions };
   let nearestFoePlayer = null;
   let nearestFoe = Infinity;
@@ -182,6 +218,8 @@ export function autopilotIntent(state) {
       const keeper = state.players[5];
       intent.aimY = PITCH.cy + (keeper.y > PITCH.cy ? -62 : 62);
       actions.shoot = true;
+    } else if (nearestFoe < 70 && state.players.some((p) => p.team === 0 && p.makingRun)) {
+      actions.through = true;
     } else if (nearestFoe < 46) {
       actions.pass = true;
     }

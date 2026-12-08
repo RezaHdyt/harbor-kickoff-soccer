@@ -65,26 +65,65 @@ export function createRenderer(canvas) {
     context.fill();
   }
 
-  /** The supporters' strip above the top touchline; it bounces and flashes when excited. */
+  /**
+   * The supporters' strip above the top touchline. A Mexican wave rolls
+   * across the stand every few seconds; at a goal the whole strip leaps with
+   * arms up, flags wave, and the strip flashes gold.
+   */
   function drawCrowdStrip(state) {
     context.fillStyle = PALETTE.crowdBack;
     context.fillRect(0, CROWD.y - 6, FIELD.width, CROWD.height + 10);
     const excite = state.crowdExcite;
     const colours = ['#2563eb', '#dc2626', '#f8fafc', '#facc15', '#38bdf8', '#fca5a5'];
+    // The wave: a crest of raised, jumping fans travelling left to right,
+    // strongest while the crowd is excited, a gentle roll the rest of the time.
+    const waveStrength = 0.35 + excite * 0.9;
     for (let row = 0; row < CROWD.rows; row += 1) {
       const y = CROWD.y + 10 + row * 17;
       for (let x = 14 + (row % 2) * 8; x < FIELD.width - 8; x += CROWD.spacing) {
         const seed = Math.sin(x * 12.9898 + row * 78.233) * 43758.5453;
         const pick = Math.abs(seed - Math.floor(seed));
-        const jump = excite > 0.05 ? Math.abs(Math.sin(tick * 0.35 + x * 0.11 + row)) * 7 * excite : 0;
+        const wave = Math.max(0, Math.sin(tick * 0.07 - x * 0.011 + 8.6 + row * 0.5)) ** 3;
+        const jump = excite > 0.05 ? Math.abs(Math.sin(tick * 0.35 + x * 0.11 + row)) * 13 * excite : 0;
+        const lift = jump + wave * 9 * waveStrength;
         const bob = Math.sin(tick * 0.05 + x * 0.2 + row * 2) * 1.2;
+        const fanY = y - lift + bob;
         context.fillStyle = colours[Math.floor(pick * colours.length)];
         context.beginPath();
-        context.arc(x, y - jump + bob, 5.2, 0, Math.PI * 2);
+        context.arc(x, fanY, 5.2, 0, Math.PI * 2);
         context.fill();
+        // Arms shoot up at the wave crest and during goal celebrations.
+        if (lift > 5) {
+          context.strokeStyle = colours[Math.floor(pick * colours.length)];
+          context.lineWidth = 2;
+          context.beginPath();
+          context.moveTo(x - 4, fanY + 2);
+          context.lineTo(x - 7, fanY - 6);
+          context.moveTo(x + 4, fanY + 2);
+          context.lineTo(x + 7, fanY - 6);
+          context.stroke();
+        }
         context.fillStyle = 'rgba(0,0,0,0.25)';
-        context.fillRect(x - 5, y + 5 - jump + bob, 10, 3);
+        context.fillRect(x - 5, y + 5 - lift + bob, 10, 3);
       }
+    }
+    // Flags dotted along the stand, fluttering harder when excited.
+    for (let i = 0; i < 7; i += 1) {
+      const fx = 90 + i * 175;
+      const fy = CROWD.y + 6;
+      const flutter = Math.sin(tick * 0.3 + i * 1.7) * (2 + excite * 3);
+      context.strokeStyle = '#e2e8f0';
+      context.lineWidth = 1.6;
+      context.beginPath();
+      context.moveTo(fx, fy + 16);
+      context.lineTo(fx, fy - 8);
+      context.stroke();
+      context.fillStyle = i % 2 === 0 ? '#2563eb' : '#dc2626';
+      context.beginPath();
+      context.moveTo(fx, fy - 8);
+      context.lineTo(fx + 16, fy - 5 + flutter);
+      context.lineTo(fx, fy - 1);
+      context.fill();
     }
     if (excite > 0.4) {
       context.fillStyle = `rgba(250,204,21,${0.1 * excite})`;
@@ -237,7 +276,74 @@ export function createRenderer(canvas) {
       }
     }
     drawText(String(player.number), player.x, y - 1, 12, player.role === 'GK' ? '#111827' : '#ffffff');
+    // Every player carries a stamina bar: green fresh, yellow tired, red spent.
+    // The controlled player's bar is larger so it reads at a glance.
     if (isActive) drawStaminaBar(player.x - 22, y + PLAYER.radius + 8, 44, 6, player.stamina);
+    else drawStaminaBar(player.x - 15, y + PLAYER.radius + 6, 30, 4, player.stamina);
+    // Pressing markers: an orange chevron over the presser, a yellow ring
+    // under the container, so the coordinated press reads on screen.
+    if (player.pressRole === 'press' || player.pressRole === 'chase') {
+      context.fillStyle = '#fb923c';
+      context.beginPath();
+      context.moveTo(player.x - 6, y - PLAYER.radius - 14);
+      context.lineTo(player.x + 6, y - PLAYER.radius - 14);
+      context.lineTo(player.x, y - PLAYER.radius - 6);
+      context.fill();
+    } else if (player.pressRole === 'contain') {
+      context.strokeStyle = 'rgba(250,204,21,0.9)';
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.arc(player.x, y, PLAYER.radius + 4, 0.3, Math.PI - 0.3);
+      context.stroke();
+    }
+  }
+
+  /**
+   * Forward-run arrows and the through-ball lane: while a carrier holds the
+   * ball, each teammate sprinting into space shows a dashed run arrow toward
+   * the run target, and the best runner's lane glows as the through-ball line.
+   */
+  function drawRunIndicators(state) {
+    const carrier = state.ball.owner;
+    if (!carrier || carrier.role === 'GK') return;
+    let bestRunner = null;
+    let bestScore = -Infinity;
+    for (const mate of state.players) {
+      if (mate.team !== carrier.team || mate === carrier || !mate.makingRun || !mate.runTarget) continue;
+      const dist = Math.hypot(mate.runTarget.x - mate.x, mate.runTarget.y - mate.y);
+      if (dist < 24) continue;
+      const colour = carrier.team === 0 ? '#22d3ee' : '#fb923c';
+      context.strokeStyle = colour;
+      context.lineWidth = 2.5;
+      context.setLineDash([6, 5]);
+      context.beginPath();
+      context.moveTo(mate.x, mate.y);
+      context.lineTo(mate.runTarget.x, mate.runTarget.y);
+      context.stroke();
+      context.setLineDash([]);
+      const angle = Math.atan2(mate.runTarget.y - mate.y, mate.runTarget.x - mate.x);
+      context.fillStyle = colour;
+      context.beginPath();
+      context.moveTo(mate.runTarget.x, mate.runTarget.y);
+      context.lineTo(mate.runTarget.x - Math.cos(angle - 0.45) * 12, mate.runTarget.y - Math.sin(angle - 0.45) * 12);
+      context.lineTo(mate.runTarget.x - Math.cos(angle + 0.45) * 12, mate.runTarget.y - Math.sin(angle + 0.45) * 12);
+      context.fill();
+      const score = dist - Math.hypot(mate.x - carrier.x, mate.y - carrier.y) * 0.2;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRunner = mate;
+      }
+    }
+    if (bestRunner) {
+      context.strokeStyle = 'rgba(34,211,238,0.55)';
+      context.lineWidth = 2;
+      context.setLineDash([3, 6]);
+      context.beginPath();
+      context.moveTo(state.ball.x, state.ball.y);
+      context.lineTo(bestRunner.runTarget.x, bestRunner.runTarget.y);
+      context.stroke();
+      context.setLineDash([]);
+    }
   }
 
   function drawStaminaBar(x, y, width, height, stamina) {
@@ -287,7 +393,43 @@ export function createRenderer(canvas) {
     context.fill();
   }
 
-  /** Dashed aim line, target reticle and shot power bar while the human has the ball. */
+  /**
+   * Simulate the charged shot's flight (friction + decaying curl force, the
+   * same physics as world.js) and return its path points for the preview.
+   */
+  function simulateShotPath(state, aimX, aimY) {
+    const ball = state.ball;
+    const power = Math.max(0.25, state.charge);
+    const speed = BALL.shotMinSpeed + (BALL.shotMaxSpeed - BALL.shotMinSpeed) * power;
+    const angle = Math.atan2(aimY - ball.y, aimX - ball.x) - state.curl * BALL.curveAimComp;
+    let x = ball.x;
+    let y = ball.y;
+    let vx = Math.cos(angle) * speed;
+    let vy = Math.sin(angle) * speed;
+    let curve = state.curl;
+    const points = [{ x, y }];
+    const dt = 1 / 30;
+    for (let i = 0; i < 42; i += 1) {
+      const flightSpeed = Math.hypot(vx, vy);
+      if (curve && flightSpeed > 1) {
+        const perpX = -vy / flightSpeed;
+        const perpY = vx / flightSpeed;
+        vx += perpX * curve * BALL.curveAccel * dt;
+        vy += perpY * curve * BALL.curveAccel * dt;
+        curve *= Math.exp(-BALL.curveDecay * dt);
+      }
+      x += vx * dt;
+      y += vy * dt;
+      const decay = Math.exp(-BALL.friction * dt);
+      vx *= decay;
+      vy *= decay;
+      points.push({ x, y });
+      if (x < PITCH.x - 24 || x > PITCH.right + 24 || y < PITCH.y - 16 || y > PITCH.bottom + 16) break;
+    }
+    return points;
+  }
+
+  /** Aim preview (curved while charging), target reticle, power and curl meters. */
   function drawAimAndPower(state) {
     const active = state.players[state.activeIndex];
     if (!active || state.ball.owner !== active) return;
@@ -297,8 +439,15 @@ export function createRenderer(canvas) {
     context.lineWidth = 2.5;
     context.setLineDash([8, 7]);
     context.beginPath();
-    context.moveTo(state.ball.x, state.ball.y);
-    context.lineTo(aimX, aimY);
+    if (state.charging) {
+      // Dotted curved trajectory: the bend the shot will actually take.
+      const path = simulateShotPath(state, aimX, aimY);
+      context.moveTo(path[0].x, path[0].y);
+      for (const point of path) context.lineTo(point.x, point.y);
+    } else {
+      context.moveTo(state.ball.x, state.ball.y);
+      context.lineTo(aimX, aimY);
+    }
     context.stroke();
     context.setLineDash([]);
     context.beginPath();
@@ -322,6 +471,17 @@ export function createRenderer(canvas) {
       context.fillStyle = gradient;
       context.fillRect(barX, barY, 60 * state.charge, 8);
       drawText('POWER', active.x, barY - 10, 10, '#f8fafc');
+      // Curl meter: centre is straight, the marker slides toward the bend side.
+      const curlY = barY + 14;
+      context.fillStyle = 'rgba(15,23,42,0.8)';
+      context.fillRect(barX - 2, curlY - 2, 64, 11);
+      context.fillStyle = '#334155';
+      context.fillRect(barX, curlY, 60, 7);
+      context.fillStyle = '#f8fafc';
+      context.fillRect(barX + 29, curlY, 2, 7);
+      context.fillStyle = '#38bdf8';
+      context.fillRect(barX + 30 + state.curl * 28 - 3, curlY, 6, 7);
+      drawText('CURL', active.x, curlY + 16, 9, '#bae6fd');
     }
   }
 
@@ -365,20 +525,20 @@ export function createRenderer(canvas) {
       const label = active.stamina <= STAMINA.exhaustedBelow ? 'EXHAUSTED — ease off!' : active.stamina <= STAMINA.tiredBelow ? 'TIRED' : 'FRESH';
       drawText(label, 288, FIELD.height - 17, 12, active.stamina <= STAMINA.tiredBelow ? '#fca5a5' : '#86efac', 'left');
     }
-    drawText('WASD move · Shift sprint · Mouse aim · Click/J pass · Hold Space/right-click shoot · Q switch · J tackle · P pause', FIELD.width - 14, FIELD.height - 17, 12.5, '#cbd5e1', 'right', '600');
+    drawText('WASD move · Shift sprint · Click/J pass · L through ball · Hold Space shoot, sweep mouse/A/D to curl · Q switch · P pause', FIELD.width - 14, FIELD.height - 17, 12.5, '#cbd5e1', 'right', '600');
   }
 
   function drawBanner(state) {
     if (state.bannerTimer <= 0 || !state.bannerText) return;
     const isGoal = state.bannerText === 'GOAL!';
     const scale = isGoal ? 1 + Math.sin(tick * 0.4) * 0.04 : 1;
-    const width = isGoal ? 520 : 460;
-    const height = isGoal ? 128 : 96;
+    const width = isGoal ? 660 : 460;
+    const height = isGoal ? 158 : 96;
     const x = FIELD.width / 2 - (width * scale) / 2;
     const y = 250 - (height * scale) / 2;
     drawRoundedPanel(x, y, width * scale, height * scale, 16, isGoal ? 'rgba(250,204,21,0.95)' : 'rgba(15,23,42,0.88)');
-    drawText(state.bannerText, FIELD.width / 2, y + height * scale * 0.38, (isGoal ? 64 : 40) * scale, isGoal ? '#7c2d12' : '#f8fafc');
-    drawText(state.bannerSub, FIELD.width / 2, y + height * scale * 0.74, 16, isGoal ? '#7c2d12' : '#cbd5e1', 'center', '600');
+    drawText(state.bannerText, FIELD.width / 2, y + height * scale * 0.38, (isGoal ? 82 : 40) * scale, isGoal ? '#7c2d12' : '#f8fafc');
+    drawText(state.bannerSub, FIELD.width / 2, y + height * scale * 0.76, isGoal ? 19 : 16, isGoal ? '#7c2d12' : '#cbd5e1', 'center', '600');
   }
 
   function drawTitleScreen(state) {
@@ -392,10 +552,10 @@ export function createRenderer(canvas) {
       'WASD / Arrows — move your highlighted player',
       'Shift — sprint (drains stamina; tired legs run slower)',
       'Mouse — aim passes and shots',
-      'Left click / J — pass to a teammate  ·  J also tackles',
-      'Hold Space / right-click — charge a shot, release to strike',
+      'Left click / J — pass  ·  L — through ball into a forward run',
+      'Hold Space / right-click — charge a shot; sweep mouse or A/D to curl it',
       'Q / Tab — switch player  ·  P — pause  ·  R — rematch',
-      'Build attacks with passes: chasing every ball burns stamina.',
+      'Watch the run arrows: play the runner in, and mind every stamina bar.',
     ];
     lines.forEach((line, index) => {
       drawText(line, FIELD.width / 2, 296 + index * 30, 16.5, '#e2e8f0', 'center', '600');
@@ -450,6 +610,7 @@ export function createRenderer(canvas) {
     context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
     drawCrowdStrip(state);
     drawPitch();
+    drawRunIndicators(state);
     drawAimAndPower(state);
     const sorted = [...state.players].sort((a, b) => a.y - b.y);
     for (const player of sorted) {

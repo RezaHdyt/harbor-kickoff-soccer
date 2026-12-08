@@ -10,6 +10,7 @@ export const ACTION_SWITCH = 16;
 export const ACTION_CONFIRM = 32;
 export const ACTION_PAUSE = 64;
 export const ACTION_RESTART = 128;
+export const ACTION_THROUGH = 256;
 
 const MOVE_KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1],
@@ -23,6 +24,9 @@ export function createInput(canvas, toLogical) {
   const pointer = { x: 640, y: 360, inside: false };
   let queuedActions = 0;
   let shootHeld = false;
+  // Sideways mouse travel since the last readIntent: sweeping the mouse while
+  // a shot charges is how the player curls it (A/D works too, via curlKey).
+  let curlDelta = 0;
 
   function queueAction(action) {
     queuedActions |= action;
@@ -37,6 +41,7 @@ export function createInput(canvas, toLogical) {
       queueAction(ACTION_CONFIRM);
     }
     if (event.code === 'KeyJ') { queueAction(ACTION_PASS); queueAction(ACTION_TACKLE); }
+    if (event.code === 'KeyL') queueAction(ACTION_THROUGH);
     if (event.code === 'KeyK') {
       if (!shootHeld) { shootHeld = true; queueAction(ACTION_SHOOT_PRESS); }
     }
@@ -57,6 +62,7 @@ export function createInput(canvas, toLogical) {
 
   function onPointerMove(event) {
     const point = toLogical(event.clientX, event.clientY);
+    curlDelta += point.x - pointer.x;
     pointer.x = point.x;
     pointer.y = point.y;
     pointer.inside = true;
@@ -97,6 +103,8 @@ export function createInput(canvas, toLogical) {
       }
       const length = Math.hypot(dx, dy);
       if (length > 1) { dx /= length; dy /= length; }
+      const swept = curlDelta;
+      curlDelta = 0;
       return {
         dx,
         dy,
@@ -104,6 +112,8 @@ export function createInput(canvas, toLogical) {
         aimX: pointer.x,
         aimY: pointer.y,
         shootHeld,
+        curlDelta: swept,
+        curlKey: (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0),
       };
     },
     /** The queued one-shot actions since the last call; reading clears the queue. */

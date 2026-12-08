@@ -72,6 +72,13 @@ export const BALL = {
   postBounce: 0.72,
   riseScale: 0.55,
   riseDecay: 1.6,
+  // Curl shots: lateral acceleration (px/s^2) at full curl, how fast that
+  // bend decays in flight, and how far the strike starts inside the aim
+  // point so the bend carries the ball back onto the target corner.
+  curveAccel: 560,
+  curveDecay: 1.15,
+  curveAimComp: 0.14,
+  throughPassSpeed: 545,
 };
 
 /** Team identities: the player's Harbor Blues against the AI's Ember Reds. */

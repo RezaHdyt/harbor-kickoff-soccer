@@ -7,7 +7,7 @@
 import { STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_CROWD_GROAN, EVENT_FULLTIME, EVENT_GOAL, EVENT_KICK, EVENT_POST, EVENT_SAVE, EVENT_WHISTLE, PHASE_FULLTIME } from './world.js';
-import { ACTION_CONFIRM, ACTION_PASS, ACTION_PAUSE, ACTION_RESTART, ACTION_SHOOT_PRESS, ACTION_SHOOT_RELEASE, ACTION_TACKLE, createInput } from './input.js';
+import { ACTION_CONFIRM, ACTION_PASS, ACTION_PAUSE, ACTION_RESTART, ACTION_SHOOT_PRESS, ACTION_SHOOT_RELEASE, ACTION_TACKLE, ACTION_THROUGH, createInput } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { autopilotIntent, stageShot } from './shots.js';
 import { createMatchAudio } from './audio.js';
@@ -93,10 +93,12 @@ function runGame() {
       intent = pilot.intent;
       actions = 0;
       if (pilot.actions.pass) actions |= ACTION_PASS;
+      if (pilot.actions.through) actions |= ACTION_THROUGH;
       if (pilot.actions.tackle) actions |= ACTION_TACKLE;
       if (pilot.actions.shoot) {
         if (world.state.charging) {
           world.state.charge = 0.85;
+          world.state.curl = (intent.aimY < world.state.ball.y ? -0.5 : 0.5) * world.state.attackDir[0];
           actions |= ACTION_SHOOT_RELEASE;
           intent.shootHeld = false;
         } else {
