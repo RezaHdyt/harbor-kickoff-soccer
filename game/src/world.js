@@ -520,17 +520,26 @@ export function createWorld(random) {
       && Math.abs(ball.x - defendingGoalX(attackDir)) < 180;
     keeper.diveLockTimer = Math.max(0, (keeper.diveLockTimer ?? 0) - dt);
     if (ballComingAtGoal) {
+      // Close-range tuning: inside 120px of the line the keeper re-reads the shot
+      // sooner (0.18s lock instead of 0.55s) with a smaller placement error and a
+      // slightly faster dive, because at that distance the shot's true line is
+      // clear and corner shots were beating a stale first read. The dive speed
+      // stays capped well below ball speed, so a well-placed, well-struck corner
+      // from a central keeper position still scores — placement still wins.
+      const distToLine = Math.abs(ball.x - defendingGoalX(attackDir));
+      const closeRange = distToLine < 120;
       if (keeper.diveLockTimer <= 0) {
         const timeToLine = Math.abs((defendingGoalX(attackDir) - ball.x) / ball.vx);
         const shotSpeed = Math.hypot(ball.vx, ball.vy);
-        const readingError = Math.sin(ball.x * 0.045 + ball.y * 0.02) * clamp((shotSpeed - 380) / 20, 0, 30);
+        const errorScale = closeRange ? 0.45 : 1;
+        const readingError = Math.sin(ball.x * 0.045 + ball.y * 0.02) * clamp((shotSpeed - 380) / 20, 0, 30) * errorScale;
         keeper.diveTargetY = ball.y + ball.vy * timeToLine + readingError;
-        keeper.diveLockTimer = 0.55;
+        keeper.diveLockTimer = closeRange ? 0.18 : 0.55;
       }
       if (Math.abs(keeper.diveTargetY - PITCH.cy) < GOAL.mouth / 2 + 30) {
         targetY = clamp(keeper.diveTargetY, PITCH.cy - mouthHalf - 24, PITCH.cy + mouthHalf + 24);
         targetX = defendingGoalX(attackDir) + attackDir * 10;
-        speed = PLAYER.keeperSpeed * 1.35;
+        speed = PLAYER.keeperSpeed * (closeRange ? 1.55 : 1.35);
         keeper.diveTimer = 0.35;
       }
     } else if (ball.owner && ball.owner.team !== keeper.team) {
